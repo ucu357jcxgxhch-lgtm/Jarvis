@@ -234,15 +234,10 @@ func _make_player() -> void:
     player = CharacterBody3D.new()
     player.position = Vector3(0, 1.2, 17)
     add_child(player)
-    var body := MeshInstance3D.new()
-    var capsule := CapsuleMesh.new()
-    capsule.radius = 0.42
-    capsule.height = 1.8
-    body.mesh = capsule
-    body.material_override = _mat(Color(0.18, 0.38, 0.85))
-    body.position.y = 0.9
-    player.add_child(body)
-    var head := _sphere(player, Vector3(0, 2.0, 0), 0.32, Color(0.76, 0.53, 0.37))
+    player_visual = Node3D.new()
+    player_visual.name = "AnimatedHero"
+    player_visual.set_script(humanoid_script)
+    player.add_child(player_visual)
     var col := CollisionShape3D.new()
     var shape := CapsuleShape3D.new()
     shape.radius = 0.42
@@ -274,7 +269,8 @@ func _move_player(delta: float) -> void:
         player.velocity.y = -0.1
     if direction.length() > 0.1:
         player.rotation.y = lerp_angle(player.rotation.y, atan2(direction.x, direction.z), delta * 9.0)
-    player.move_and_slide()\n    if player_visual: player_visual.set_moving(direction.length() > 0.1)
+    player.move_and_slide()
+    if player_visual: player_visual.set_moving(direction.length() > 0.1)
 
 func _follow_camera(delta: float) -> void:
     var target := player.global_position + Vector3(0, 4.2, 8.5).rotated(Vector3.UP, camera_yaw)
@@ -309,7 +305,9 @@ func _make_hud() -> void:
     _make_button("←", Vector2(12, 565), Vector2(76, 64), func(): move_vector = Vector2(-1, 0))
     _make_button("→", Vector2(172, 565), Vector2(76, 64), func(): move_vector = Vector2(1, 0))
     _make_button("STOP", Vector2(92, 565), Vector2(76, 64), func(): move_vector = Vector2.ZERO)
-    _make_button("CAST MAGIC", Vector2(1050, 555), Vector2(205, 76), _cast_spell)\n    _make_button("SWORD", Vector2(1050, 465), Vector2(150, 64), _sword_attack)\n    _make_button("BUILD HOUSE", Vector2(15, 80), Vector2(180, 56), _build_house)
+    _make_button("CAST MAGIC", Vector2(1050, 555), Vector2(205, 76), _cast_spell)
+    _make_button("SWORD", Vector2(1050, 465), Vector2(150, 64), _sword_attack)
+    _make_button("BUILD HOUSE", Vector2(15, 80), Vector2(180, 56), _build_house)
     _make_button("JUMP", Vector2(1080, 465), Vector2(140, 64), _jump)
     _make_button("LOOK LEFT", Vector2(920, 645), Vector2(145, 58), func(): camera_yaw -= 0.18)
     _make_button("LOOK RIGHT", Vector2(1080, 645), Vector2(165, 58), func(): camera_yaw += 0.18)
