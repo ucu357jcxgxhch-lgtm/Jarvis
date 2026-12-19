@@ -347,7 +347,7 @@ func _create_segment(z_position: float) -> void:
     var segment := Node3D.new()
     segment.position.z = z_position
     world_root.add_child(segment)
-    var biome := int(floor(maxf(0.0,distance + absf(z_position))/WORLD_LENGTH)) % worlds.size()
+    var biome := int(floor(absf(z_position)/WORLD_LENGTH)) % worlds.size()
     var ground_color := [Color(0.16,0.18,0.23),Color(0.12,0.24,0.16),Color(0.68,0.78,0.86),Color(0.55,0.36,0.20)][biome]
     _mesh_box(segment,Vector3(0,-0.48,-SEGMENT_LENGTH*0.5),Vector3(12,0.8,SEGMENT_LENGTH),ground_color,"TrackBase")
     _mesh_box(segment,Vector3(0,-0.04,-SEGMENT_LENGTH*0.5),Vector3(9.4,0.12,SEGMENT_LENGTH),Color(0.12,0.13,0.17),"RunningRoad")
@@ -356,6 +356,11 @@ func _create_segment(z_position: float) -> void:
     for side in [-1.0,1.0]:
         _mesh_box(segment,Vector3(side*4.9,0.22,-SEGMENT_LENGTH*0.5),Vector3(0.28,0.5,SEGMENT_LENGTH),Color(0.28,0.32,0.38),"TrackBarrier")
     _decorate_segment(segment,biome,z_position)
+    if absf(z_position) > 1.0 and fposmod(absf(z_position),WORLD_LENGTH) < SEGMENT_LENGTH:
+        var portal_color := [Color(0.1,0.9,1.0),Color(0.4,1.0,0.45),Color(0.65,0.86,1.0),Color(1.0,0.56,0.18)][biome]
+        _mesh_box(segment,Vector3(-2.0,2.0,-4.0),Vector3(0.32,4.0,0.4),portal_color,"DimensionPortalLeft")
+        _mesh_box(segment,Vector3(2.0,2.0,-4.0),Vector3(0.32,4.0,0.4),portal_color,"DimensionPortalRight")
+        _mesh_box(segment,Vector3(0.0,4.0,-4.0),Vector3(4.3,0.32,0.4),portal_color,"DimensionPortalTop")
     segments.append(segment)
 
 func _decorate_segment(parent: Node3D, biome: int, z_position: float) -> void:
@@ -484,8 +489,13 @@ func _update_world_theme() -> void:
         world_label.text = worlds[world_index]
         message_label.text = "NEW DIMENSION: " + worlds[world_index]
         var env_node := get_node_or_null("WorldEnvironment") as WorldEnvironment
-        if env_node and env_node.environment:
-            env_node.environment.background_color = world_colors[world_index]
+        if env_node and env_node.environment and env_node.environment.sky:
+            var sky_mat := env_node.environment.sky.sky_material as ProceduralSkyMaterial
+            if sky_mat:
+                sky_mat.sky_top_color = world_colors[world_index]
+                sky_mat.sky_horizon_color = world_colors[world_index].lightened(0.42)
+                sky_mat.ground_bottom_color = world_colors[world_index].darkened(0.35)
+                sky_mat.ground_horizon_color = world_colors[world_index].darkened(0.08)
 
 func _update_hud() -> void:
     score_label.text = "SCORE  " + str(score)
