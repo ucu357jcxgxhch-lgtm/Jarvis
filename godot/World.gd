@@ -305,8 +305,8 @@ func _make_hud() -> void:
     _make_button("←", Vector2(12, 565), Vector2(76, 64), func(): move_vector = Vector2(-1, 0))
     _make_button("→", Vector2(172, 565), Vector2(76, 64), func(): move_vector = Vector2(1, 0))
     _make_button("STOP", Vector2(92, 565), Vector2(76, 64), func(): move_vector = Vector2.ZERO)
-    _make_button("CAST MAGIC", Vector2(1050, 555), Vector2(205, 76), _cast_spell)
-    _make_button("SWORD", Vector2(1050, 465), Vector2(150, 64), _sword_attack)
+    _make_button("CAST MAGIC", Vector2(1040, 555), Vector2(210, 76), _cast_spell)
+    _make_button("SWORD", Vector2(900, 465), Vector2(150, 64), _sword_attack)
     _make_button("BUILD HOUSE", Vector2(15, 80), Vector2(180, 56), _build_house)
     _make_button("JUMP", Vector2(1080, 465), Vector2(140, 64), _jump)
     _make_button("LOOK LEFT", Vector2(920, 645), Vector2(145, 58), func(): camera_yaw -= 0.18)
@@ -355,7 +355,21 @@ func _cast_spell() -> void:
     orb.position = player.global_position + Vector3(0, 1.8, -2.0).rotated(Vector3.UP, player.rotation.y)
     add_child(orb)
     var tween := create_tween()
-    tween.tween_property(orb, "position", orb.position + Vector3(0, 0, -9).rotated(Vector3.UP, player.rotation.y), 0.55)
+    var forward := -player.global_transform.basis.z
+    var hit_target: Node3D = null
+    var best_distance := 18.0
+    for enemy in get_tree().get_nodes_in_group("enemies"):
+        if not is_instance_valid(enemy):
+            continue
+        var offset: Vector3 = enemy.global_position - player.global_position
+        var distance := offset.length()
+        if distance < best_distance and distance > 0.1 and forward.dot(offset.normalized()) > 0.45:
+            best_distance = distance
+            hit_target = enemy
+    if hit_target and hit_target.has_method("take_hit"):
+        hit_target.take_hit(45.0)
+        message_label.text = spells[spell_index] + " HIT!  ENEMY DAMAGED"
+    tween.tween_property(orb, "position", orb.position + forward * 12.0, 0.55)
     tween.tween_callback(orb.queue_free)
     xp += 25
     if xp >= 100:
