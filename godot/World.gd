@@ -217,7 +217,11 @@ func _make_house(pos: Vector3) -> void:
     add_child(h)
     _box(h, Vector3(0, 1.5, 0), Vector3(5.2, 3, 4.2), Color(0.79, 0.63, 0.39), "Stone and plaster walls")
     _box(h, Vector3(0, 0.95, 2.13), Vector3(0.9, 1.9, 0.12), Color(0.19, 0.10, 0.07), "Wooden door")
-    _box(h, Vector3(-1.55, 1.9, 2.16), Vector3(0.9, 0.8, 0.12), Color(0.25, 0.68, 0.82), "Window")
+    _box(h, Vector3(-1.55, 1.9, 2.16), Vector3(0.9, 0.8, 0.12), Color(0.18, 0.43, 0.52), "Window glass")
+    _box(h, Vector3(-1.55, 1.9, 2.23), Vector3(1.08, 0.10, 0.10), Color(0.28, 0.17, 0.09), "Window lintel")
+    _box(h, Vector3(-1.55, 1.9, 2.23), Vector3(0.10, 0.92, 0.10), Color(0.28, 0.17, 0.09), "Window frame")
+    _box(h, Vector3(1.55, 1.9, 2.16), Vector3(0.9, 0.8, 0.12), Color(0.18, 0.43, 0.52), "Second window")
+    _box(h, Vector3(0.37, 0.98, 2.23), Vector3(0.08, 0.08, 0.08), Color(0.86, 0.65, 0.20), "Door handle")
     var roof := MeshInstance3D.new()
     var prism := PrismMesh.new()
     prism.size = Vector3(6.1, 2.0, 5.0)
@@ -228,9 +232,13 @@ func _make_house(pos: Vector3) -> void:
     _box(h, Vector3(1.7, 4.3, -1.3), Vector3(0.6, 1.2, 0.6), Color(0.35, 0.31, 0.27), "Chimney")
 
 func _make_tree(pos: Vector3) -> void:
-    _cylinder(self, pos + Vector3(0, 1.5, 0), 0.32, 3.0, Color(0.28, 0.16, 0.09))
-    _sphere(self, pos + Vector3(0, 3.5, 0), 1.65, Color(0.13, 0.38, 0.18), Vector3(1.0, 1.25, 1.0))
-    _sphere(self, pos + Vector3(0.85, 3.1, 0.25), 1.0, Color(0.18, 0.46, 0.22))
+    var seed_value: float = absf(sin(pos.x * 13.7 + pos.z * 4.9))
+    var trunk_height: float = 2.6 + seed_value * 1.5
+    var crown_scale: float = 0.85 + seed_value * 0.55
+    _cylinder(self, pos + Vector3(0, trunk_height * 0.5, 0), 0.24 + seed_value * 0.12, trunk_height, Color(0.25, 0.13, 0.07))
+    _sphere(self, pos + Vector3(0, trunk_height + 0.55, 0), 1.45, Color(0.10, 0.31 + seed_value * 0.08, 0.14), Vector3(crown_scale, 1.18, crown_scale))
+    _sphere(self, pos + Vector3(0.72, trunk_height + 0.25, 0.20), 0.92, Color(0.13, 0.37, 0.16), Vector3(crown_scale, 1.0, crown_scale))
+    _sphere(self, pos + Vector3(-0.62, trunk_height + 0.38, -0.18), 0.88, Color(0.16, 0.40, 0.18), Vector3(crown_scale, 1.0, crown_scale))
 
 func _make_rock(pos: Vector3) -> void:
     var r := _sphere(self, pos + Vector3(0, 0.55, 0), 1.0, Color(0.35, 0.38, 0.34), Vector3(1.4, 0.75, 1.0))
