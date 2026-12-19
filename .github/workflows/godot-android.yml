@@ -43,7 +43,7 @@ jobs:
       - name: Export Android APK
         run: |
           mkdir -p godot/build
-          godot --headless --path godot --export-debug "Android" godot/build/JAMNAI-MAGIC-WORLD-3D.apk
+          godot --headless --path godot --export-debug "Android" build/JAMNAI-MAGIC-WORLD-3D.apk
           test -s godot/build/JAMNAI-MAGIC-WORLD-3D.apk
       - name: Upload APK
         uses: actions/upload-artifact@v4
