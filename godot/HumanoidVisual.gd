@@ -12,7 +12,7 @@ func _ready() -> void:
     _part(Vector3(0,1.99,-0.04),Vector3(0.42,0.1,0.42),Color(0.12,0.08,0.05))
 func _part(pos: Vector3, size: Vector3, color: Color, is_head := false, animate := false) -> void:
     var m := MeshInstance3D.new()
-    var mesh := SphereMesh.new() if is_head else BoxMesh.new()
+    var mesh: Mesh = SphereMesh.new() if is_head else BoxMesh.new()
     if mesh is BoxMesh: mesh.size = size
     else: mesh.radius = size.x * 0.5; mesh.height = size.y
     m.mesh = mesh
