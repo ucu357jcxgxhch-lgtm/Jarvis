@@ -16,6 +16,13 @@ var spell_cooldown := 0.0
 var xp_label: Label
 var message_label: Label
 var magic_orb: MeshInstance3D
+var player_health := 100.0
+var gold := 150
+var house_count := 5
+var player_visual: Node3D
+var enemy_script = preload("res://GoblinAI.gd")
+var villager_script = preload("res://VillagerAI.gd")
+var humanoid_script = preload("res://HumanoidVisual.gd")
 
 func _ready() -> void:
     _make_environment()
@@ -133,6 +140,8 @@ func _make_world() -> void:
     _make_animal(Vector3(13, 0, 12), Color(0.76, 0.58, 0.28), "LION", false)
     _make_goblin_camp(Vector3(25, 0, -27))
     _make_city_gate(Vector3(-30, 0, -30))
+    _spawn_goblins()
+    _spawn_villagers()
 
 func _make_house(pos: Vector3) -> void:
     var h := Node3D.new()
@@ -265,7 +274,7 @@ func _move_player(delta: float) -> void:
         player.velocity.y = -0.1
     if direction.length() > 0.1:
         player.rotation.y = lerp_angle(player.rotation.y, atan2(direction.x, direction.z), delta * 9.0)
-    player.move_and_slide()
+    player.move_and_slide()\n    if player_visual: player_visual.set_moving(direction.length() > 0.1)
 
 func _follow_camera(delta: float) -> void:
     var target := player.global_position + Vector3(0, 4.2, 8.5).rotated(Vector3.UP, camera_yaw)
@@ -300,7 +309,7 @@ func _make_hud() -> void:
     _make_button("←", Vector2(12, 565), Vector2(76, 64), func(): move_vector = Vector2(-1, 0))
     _make_button("→", Vector2(172, 565), Vector2(76, 64), func(): move_vector = Vector2(1, 0))
     _make_button("STOP", Vector2(92, 565), Vector2(76, 64), func(): move_vector = Vector2.ZERO)
-    _make_button("CAST MAGIC", Vector2(1050, 555), Vector2(205, 76), _cast_spell)
+    _make_button("CAST MAGIC", Vector2(1050, 555), Vector2(205, 76), _cast_spell)\n    _make_button("SWORD", Vector2(1050, 465), Vector2(150, 64), _sword_attack)\n    _make_button("BUILD HOUSE", Vector2(15, 80), Vector2(180, 56), _build_house)
     _make_button("JUMP", Vector2(1080, 465), Vector2(140, 64), _jump)
     _make_button("LOOK LEFT", Vector2(920, 645), Vector2(145, 58), func(): camera_yaw -= 0.18)
     _make_button("LOOK RIGHT", Vector2(1080, 645), Vector2(165, 58), func(): camera_yaw += 0.18)
@@ -363,7 +372,7 @@ func _jump() -> void:
         player.velocity.y = 8.0
 
 func _update_xp() -> void:
-    xp_label.text = "LEVEL %d   •   XP %d/100" % [level, xp]
+    xp_label.text = "LEVEL %d   •   XP %d/100   •   HP %d   •   GOLD %d" % [level, xp, int(player_health), gold]
 
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
@@ -377,3 +386,68 @@ func _input(event: InputEvent) -> void:
         elif event.position.x > 850:
             camera_yaw -= event.relative.x * 0.004
             camera_pitch = clampf(camera_pitch - event.relative.y * 0.002, -0.6, 0.1)
+
+func _spawn_goblins() -> void:
+    for i in range(5):
+        var enemy = Node3D.new()
+        enemy.set_script(enemy_script)
+        enemy.position = Vector3(22.0 + i * 2.5, 0, -24.0 - (i % 2) * 3.0)
+        enemy.target = player
+        add_child(enemy)
+
+func _spawn_villagers() -> void:
+    for i in range(6):
+        var person = Node3D.new()
+        person.set_script(villager_script)
+        person.position = Vector3(-13.0 + (i % 3) * 12.0, 0, -1.0 + (i / 3) * 5.0)
+        add_child(person)
+
+func take_player_damage(amount: float) -> void:
+    player_health = maxf(0.0, player_health - amount)
+    message_label.text = "UNDER ATTACK!  HP %d" % int(player_health)
+    _update_xp()
+    if player_health <= 0:
+        player_health = 100.0
+        player.global_position = Vector3(0, 1.2, 17)
+        message_label.text = "You were rescued at the village shrine."
+
+func on_enemy_defeated(where: Vector3) -> void:
+    xp += 35
+    gold += 20
+    if xp >= 100:
+        xp -= 100
+        level += 1
+        message_label.text = "LEVEL UP! New magic unlocked."
+    else:
+        message_label.text = "Goblin defeated! +35 XP  +20 GOLD"
+    _update_xp()
+
+func _nearest_enemy(max_distance: float) -> Node3D:
+    var nearest: Node3D = null
+    var best := max_distance
+    for e in get_tree().get_nodes_in_group("enemies"):
+        if not is_instance_valid(e): continue
+        var d := player.global_position.distance_to(e.global_position)
+        if d < best:
+            best = d
+            nearest = e
+    return nearest
+
+func _sword_attack() -> void:
+    var enemy := _nearest_enemy(4.2)
+    if enemy:
+        enemy.take_hit(55.0)
+        message_label.text = "MAGIC SWORD STRIKE!"
+    else:
+        message_label.text = "No enemy in sword range."
+
+func _build_house() -> void:
+    if gold < 100:
+        message_label.text = "Need 100 gold to build a house."
+        return
+    gold -= 100
+    var pos := Vector3(-20 + (house_count % 4) * 7.0, 0, 13 + (house_count / 4) * 7.0)
+    _make_house(pos)
+    house_count += 1
+    message_label.text = "New house built! Village is growing."
+    _update_xp()
