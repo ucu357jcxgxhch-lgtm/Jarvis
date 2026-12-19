@@ -9,21 +9,19 @@ on:
 jobs:
   export:
     runs-on: ubuntu-latest
+    container:
+      image: barichello/godot-ci:4.3.0
     steps:
       - uses: actions/checkout@v4
-      - name: Export Godot Android APK
-        uses: firebelley/godot-export@v6
-        with:
-          godot-version: '4.3.0'
-          export-templates: true
-          cache: true
-          project-path: godot
-          export-as-zip: false
-          presets: |
-            Android
-      - name: Upload 3D Android APK
+      - name: Validate Godot project
+        run: godot --headless --path godot --editor --quit
+      - name: Export Android APK
+        run: |
+          mkdir -p godot/build
+          godot --headless --path godot --export-debug "Android" godot/build/JAMNAI-MAGIC-WORLD-3D.apk
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: JAMNAI-MAGIC-WORLD-3D-Android
-          path: godot/build/*.apk
+          path: godot/build/JAMNAI-MAGIC-WORLD-3D.apk
           if-no-files-found: error
