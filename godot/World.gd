@@ -32,8 +32,10 @@ var entities: Array[Node3D] = []
 var segments: Array[Node3D] = []
 var rng := RandomNumberGenerator.new()
 var world_index := -1
-var worlds := ["NEON CITY", "MYSTIC JUNGLE", "FROST KINGDOM", "MAGIC DESERT"]
-var world_colors := [Color(0.12,0.22,0.36), Color(0.08,0.28,0.18), Color(0.42,0.62,0.82), Color(0.58,0.34,0.16)]
+var touch_start := Vector2.ZERO
+var touch_active := false
+var worlds := ["NEON CITY", "MYSTIC JUNGLE", "FROST KINGDOM", "MAGIC DESERT", "SKY ISLANDS", "LAVA KINGDOM", "ENCHANTED VILLAGE"]
+var world_colors := [Color(0.12,0.22,0.36), Color(0.08,0.28,0.18), Color(0.42,0.62,0.82), Color(0.58,0.34,0.16), Color(0.30,0.48,0.78), Color(0.42,0.08,0.06), Color(0.18,0.38,0.20)]
 
 func _ready() -> void:
     rng.randomize()
@@ -61,18 +63,32 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
     if not alive:
         return
-    if event.is_action_pressed("ui_left"):
+    if event is InputEventScreenTouch:
+        if event.pressed:
+            touch_start = event.position
+            touch_active = true
+        elif touch_active:
+            _handle_swipe(event.position - touch_start)
+            touch_active = false
+    elif event is InputEventScreenDrag and touch_active:
+        pass
+    elif event.is_action_pressed("ui_left"):
         _change_lane(-1)
     elif event.is_action_pressed("ui_right"):
         _change_lane(1)
     elif event.is_action_pressed("ui_accept"):
         _jump()
-    elif event is InputEventScreenTouch and event.pressed:
-        var half := get_viewport().get_visible_rect().size.x * 0.5
-        if event.position.x < half:
-            _change_lane(-1)
-        else:
-            _change_lane(1)
+
+func _handle_swipe(delta: Vector2) -> void:
+    var threshold := 42.0
+    if absf(delta.x) < threshold and absf(delta.y) < threshold:
+        return
+    if absf(delta.x) > absf(delta.y):
+        _change_lane(1 if delta.x < 0.0 else -1)
+    elif delta.y < 0.0:
+        _jump()
+    else:
+        _slide()
 
 func _make_environment() -> void:
     var env_node := WorldEnvironment.new()
@@ -289,10 +305,7 @@ func _make_hud() -> void:
     message_label.position.y = 104
     message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     hud.add_child(message_label)
-    _make_button("◀",Vector2(24,-112),Vector2(84,72),Vector2(0,0),Vector2(1,1),func(): _change_lane(-1))
-    _make_button("▶",Vector2(118,-112),Vector2(84,72),Vector2(0,0),Vector2(1,1),func(): _change_lane(1))
-    _make_button("JUMP",Vector2(-202,-112),Vector2(92,72),Vector2(1,1),Vector2(1,1),func(): _jump())
-    _make_button("SLIDE",Vector2(-102,-112),Vector2(92,72),Vector2(1,1),Vector2(1,1),func(): _slide())
+    message_label.text = "SWIPE ← → MOVE  •  SWIPE ↑ JUMP  •  SWIPE ↓ SLIDE"
 
 func _label(value: String, font_size: int, color: Color) -> Label:
     var l := Label.new()
@@ -348,7 +361,7 @@ func _create_segment(z_position: float) -> void:
     segment.position.z = z_position
     world_root.add_child(segment)
     var biome := int(floor(absf(z_position)/WORLD_LENGTH)) % worlds.size()
-    var ground_color: Color = [Color(0.16,0.18,0.23),Color(0.12,0.24,0.16),Color(0.68,0.78,0.86),Color(0.55,0.36,0.20)][biome]
+    var ground_color: Color = [Color(0.16,0.18,0.23),Color(0.12,0.24,0.16),Color(0.68,0.78,0.86),Color(0.55,0.36,0.20),Color(0.30,0.48,0.62),Color(0.24,0.08,0.07),Color(0.20,0.34,0.15)][biome]
     _mesh_box(segment,Vector3(0,-0.48,-SEGMENT_LENGTH*0.5),Vector3(12,0.8,SEGMENT_LENGTH),ground_color,"TrackBase")
     _mesh_box(segment,Vector3(0,-0.04,-SEGMENT_LENGTH*0.5),Vector3(9.4,0.12,SEGMENT_LENGTH),Color(0.12,0.13,0.17),"RunningRoad")
     for x: float in [-LANE_WIDTH*0.5,LANE_WIDTH*0.5]:
@@ -356,6 +369,9 @@ func _create_segment(z_position: float) -> void:
     for side in [-1.0,1.0]:
         _mesh_box(segment,Vector3(side*4.9,0.22,-SEGMENT_LENGTH*0.5),Vector3(0.28,0.5,SEGMENT_LENGTH),Color(0.28,0.32,0.38),"TrackBarrier")
     _decorate_segment(segment,biome,z_position)
+    _add_rolling_terrain(segment,biome)
+    for side in [-1.0,1.0]:
+        _add_side_house(segment,side*(10.0+rng.randf_range(0.0,2.0)),-12.0,biome)
     if absf(z_position) > 1.0 and fposmod(absf(z_position),WORLD_LENGTH) < SEGMENT_LENGTH:
         var portal_color: Color = [Color(0.1,0.9,1.0),Color(0.4,1.0,0.45),Color(0.65,0.86,1.0),Color(1.0,0.56,0.18)][biome]
         _mesh_box(segment,Vector3(-2.0,2.0,-4.0),Vector3(0.32,4.0,0.4),portal_color,"DimensionPortalLeft")
@@ -381,6 +397,25 @@ func _decorate_segment(parent: Node3D, biome: int, z_position: float) -> void:
             else:
                 _mesh_cylinder(parent,Vector3(x,1.1,z),0.3,2.2,Color(0.35,0.22,0.12))
                 _mesh_sphere(parent,Vector3(x,2.4,z),1.5,Color(0.72,0.43,0.18),Vector3(1.0,0.8,1.0))
+
+func _add_rolling_terrain(parent: Node3D, biome: int) -> void:
+    var terrain_colors := [Color(0.12,0.25,0.30),Color(0.10,0.32,0.12),Color(0.72,0.82,0.90),Color(0.62,0.39,0.17),Color(0.28,0.52,0.72),Color(0.30,0.07,0.05),Color(0.20,0.42,0.16)]
+    for side in [-1.0, 1.0]:
+        for i in range(3):
+            var hill := _mesh_sphere(parent,Vector3(side*(12.0+float(i)*5.0),-0.8-rng.randf_range(0.0,1.2),-float(i)*15.0-5.0),3.8,terrain_colors[biome],Vector3(2.2,0.65,2.8))
+            hill.name = "RollingTerrain"
+
+func _add_side_house(parent: Node3D, x: float, z: float, biome: int) -> void:
+    var palettes := [Color(0.22,0.42,0.62),Color(0.48,0.30,0.16),Color(0.68,0.78,0.88),Color(0.72,0.48,0.24),Color(0.42,0.55,0.78),Color(0.34,0.12,0.10),Color(0.76,0.58,0.32)]
+    var house := Node3D.new()
+    house.position = Vector3(x,0,z)
+    parent.add_child(house)
+    _mesh_box(house,Vector3.ZERO,Vector3(3.0,2.6,2.8),palettes[biome],"DimensionHouse")
+    var roof := _mesh_box(house,Vector3(0,1.65,0),Vector3(3.5,0.45,3.2),Color(0.22,0.10,0.12) if biome != 5 else Color(0.12,0.04,0.03),"HouseRoof")
+    roof.rotation.z = 0.0
+    _mesh_box(house,Vector3(0,0.65,-1.43),Vector3(0.65,1.25,0.08),Color(0.12,0.08,0.05),"FrontDoor")
+    for wx in [-0.85,0.85]:
+        _mesh_box(house,Vector3(wx,1.15,-1.46),Vector3(0.48,0.48,0.08),Color(0.55,0.88,1.0),"Window")
 
 func _spawn_pattern(at_distance: float) -> void:
     var pattern := rng.randi_range(0,4)
