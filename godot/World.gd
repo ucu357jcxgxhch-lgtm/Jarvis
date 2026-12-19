@@ -229,6 +229,7 @@ func _update_camera(delta: float) -> void:
 func _move_player(delta: float) -> void:
     var target_x := float(lane - 1) * LANE_WIDTH
     player.position.x = move_toward(player.position.x,target_x,delta*13.0)
+    player.position.z = -distance
     vertical_speed -= GRAVITY * delta
     jump_height += vertical_speed * delta
     if jump_height <= 0.0:
@@ -288,8 +289,8 @@ func _make_hud() -> void:
     message_label.position.y = 104
     message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     hud.add_child(message_label)
-    _make_button("◀",Vector2(24,-112),Vector2(84,72),Vector2(0,1),Vector2(0,1),func(): _change_lane(-1))
-    _make_button("▶",Vector2(118,-112),Vector2(84,72),Vector2(0,1),Vector2(0,1),func(): _change_lane(1))
+    _make_button("◀",Vector2(24,-112),Vector2(84,72),Vector2(0,0),Vector2(1,1),func(): _change_lane(-1))
+    _make_button("▶",Vector2(118,-112),Vector2(84,72),Vector2(0,0),Vector2(1,1),func(): _change_lane(1))
     _make_button("JUMP",Vector2(-202,-112),Vector2(92,72),Vector2(1,1),Vector2(1,1),func(): _jump())
     _make_button("SLIDE",Vector2(-102,-112),Vector2(92,72),Vector2(1,1),Vector2(1,1),func(): _slide())
 
