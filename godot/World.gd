@@ -1,541 +1,511 @@
 extends Node3D
 
-const SPEED := 7.0
+# JAMNAI MAGIC WORLD 3D — mobile endless runner
+const LANE_WIDTH := 3.2
+const RUN_SPEED := 17.0
+const JUMP_FORCE := 9.0
+const GRAVITY := 24.0
+const SEGMENT_LENGTH := 48.0
+const WORLD_LENGTH := 480.0
+
 var player: CharacterBody3D
-var camera: Camera3D
-var hud: CanvasLayer
-var xp := 0
-var level := 1
-var spell_index := 0
-var spells := ["FIREBALL", "ICE BLAST", "LIGHTNING", "HEAL"]
-var move_vector := Vector2.ZERO
-var touch_start := Vector2.ZERO
-var camera_yaw := 0.0
-var camera_pitch := -0.22
-var spell_cooldown := 0.0
-var xp_label: Label
-var message_label: Label
-var magic_orb: MeshInstance3D
-var player_health := 100.0
-var gold := 150
-var house_count := 5
 var player_visual: Node3D
-var enemy_script = preload("res://GoblinAI.gd")
-var villager_script = preload("res://VillagerAI.gd")
-var humanoid_script = preload("res://HumanoidVisual.gd")
+var follow_camera: Camera3D
+var world_root: Node3D
+var hud: CanvasLayer
+var score_label: Label
+var coin_label: Label
+var world_label: Label
+var message_label: Label
+var lane := 1
+var vertical_speed := 0.0
+var jump_height := 0.0
+var slide_time := 0.0
+var distance := 0.0
+var score := 0
+var coins := 0
+var speed := RUN_SPEED
+var alive := true
+var next_spawn := 35.0
+var next_segment := 0.0
+var entities: Array[Node3D] = []
+var segments: Array[Node3D] = []
+var rng := RandomNumberGenerator.new()
+var world_index := -1
+var worlds := ["NEON CITY", "MYSTIC JUNGLE", "FROST KINGDOM", "MAGIC DESERT"]
+var world_colors := [Color(0.12,0.22,0.36), Color(0.08,0.28,0.18), Color(0.42,0.62,0.82), Color(0.58,0.34,0.16)]
 
 func _ready() -> void:
+    rng.randomize()
     _make_environment()
-    _make_world()
+    world_root = Node3D.new()
+    world_root.name = "GeneratedWorld"
+    add_child(world_root)
     _make_player()
+    _make_camera()
     _make_hud()
-    _update_xp()
+    _spawn_initial_world()
 
 func _process(delta: float) -> void:
-    spell_cooldown = maxf(0.0, spell_cooldown - delta)
+    if not alive:
+        return
+    distance += speed * delta
+    score = int(distance * 2.0) + coins * 10
     _move_player(delta)
-    _follow_camera(delta)
-    if magic_orb:
-        magic_orb.rotate_y(delta * 1.5)
-        magic_orb.position.y = 2.0 + sin(Time.get_ticks_msec() * 0.002) * 0.18
+    _update_camera(delta)
+    _update_world_theme()
+    _maintain_world()
+    _check_pickups_and_hits()
+    _update_hud()
+
+func _unhandled_input(event: InputEvent) -> void:
+    if not alive:
+        return
+    if event.is_action_pressed("ui_left"):
+        _change_lane(-1)
+    elif event.is_action_pressed("ui_right"):
+        _change_lane(1)
+    elif event.is_action_pressed("ui_accept"):
+        _jump()
+    elif event is InputEventScreenTouch and event.pressed:
+        var half := get_viewport().get_visible_rect().size.x * 0.5
+        if event.position.x < half:
+            _change_lane(-1)
+        else:
+            _change_lane(1)
 
 func _make_environment() -> void:
-    var env := WorldEnvironment.new()
-    var e := Environment.new()
-    e.background_mode = Environment.BG_SKY
+    var env_node := WorldEnvironment.new()
+    var env := Environment.new()
+    env.background_mode = Environment.BG_SKY
     var sky := Sky.new()
     var sky_mat := ProceduralSkyMaterial.new()
-    sky_mat.sky_top_color = Color(0.10, 0.25, 0.42)
-    sky_mat.sky_horizon_color = Color(0.72, 0.78, 0.72)
-    sky_mat.ground_bottom_color = Color(0.12, 0.18, 0.14)
-    sky_mat.ground_horizon_color = Color(0.48, 0.58, 0.46)
+    sky_mat.sky_top_color = Color(0.10,0.22,0.42)
+    sky_mat.sky_horizon_color = Color(0.65,0.78,0.88)
+    sky_mat.ground_bottom_color = Color(0.12,0.16,0.20)
+    sky_mat.ground_horizon_color = Color(0.42,0.52,0.58)
     sky.sky_material = sky_mat
-    e.sky = sky
-    e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    e.ambient_light_color = Color(0.62, 0.70, 0.78)
-    e.ambient_light_energy = 0.7
-    e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-    env.environment = e
-    add_child(env)
+    env.sky = sky
+    env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    env.ambient_light_color = Color(0.72,0.78,0.88)
+    env.ambient_light_energy = 0.85
+    env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    env_node.environment = env
+    add_child(env_node)
     var sun := DirectionalLight3D.new()
-    sun.rotation_degrees = Vector3(-48, -32, 0)
-    sun.light_energy = 1.4
+    sun.rotation_degrees = Vector3(-48,-28,0)
+    sun.light_energy = 1.25
     sun.shadow_enabled = true
     add_child(sun)
 
-func _mat(color: Color, roughness := 0.9) -> StandardMaterial3D:
+func _material(color: Color, metallic := 0.0, roughness := 0.8) -> StandardMaterial3D:
     var m := StandardMaterial3D.new()
     m.albedo_color = color
+    m.metallic = metallic
     m.roughness = roughness
     return m
 
-func _box(parent: Node3D, pos: Vector3, size: Vector3, color: Color, name := "Mesh") -> MeshInstance3D:
+func _mesh_box(parent: Node3D, pos: Vector3, size: Vector3, color: Color, mesh_name := "Box") -> MeshInstance3D:
     var n := MeshInstance3D.new()
-    n.name = name
+    n.name = mesh_name
     var mesh := BoxMesh.new()
     mesh.size = size
     n.mesh = mesh
-    n.material_override = _mat(color)
+    n.material_override = _material(color)
     n.position = pos
     parent.add_child(n)
     return n
 
-func _sphere(parent: Node3D, pos: Vector3, radius: float, color: Color, scale := Vector3.ONE) -> MeshInstance3D:
+func _mesh_sphere(parent: Node3D, pos: Vector3, radius: float, color: Color, scale := Vector3.ONE) -> MeshInstance3D:
     var n := MeshInstance3D.new()
     var mesh := SphereMesh.new()
     mesh.radius = radius
     mesh.height = radius * 2.0
     n.mesh = mesh
-    n.material_override = _mat(color)
+    n.material_override = _material(color)
     n.position = pos
     n.scale = scale
     parent.add_child(n)
     return n
 
-func _cylinder(parent: Node3D, pos: Vector3, radius: float, height: float, color: Color) -> MeshInstance3D:
+func _mesh_cylinder(parent: Node3D, pos: Vector3, radius: float, height: float, color: Color) -> MeshInstance3D:
     var n := MeshInstance3D.new()
     var mesh := CylinderMesh.new()
     mesh.top_radius = radius
     mesh.bottom_radius = radius
     mesh.height = height
     n.mesh = mesh
-    n.material_override = _mat(color)
+    n.material_override = _material(color)
     n.position = pos
     parent.add_child(n)
     return n
 
-func _make_world() -> void:
-    var ground := StaticBody3D.new()
-    ground.position.y = -0.35
-    var gm := MeshInstance3D.new()
-    var plane := PlaneMesh.new()
-    plane.size = Vector2(240, 240)
-    gm.mesh = plane
-    gm.material_override = _mat(Color(0.19, 0.39, 0.22))
-    ground.add_child(gm)
-    var cs := CollisionShape3D.new()
-    var shape := BoxShape3D.new()
-    shape.size = Vector3(240, 0.5, 240)
-    cs.shape = shape
-    ground.add_child(cs)
-    add_child(ground)
-    # Layered mountain skyline and distant wooded ridges.
-    for i in range(13):
-        var peak_x: float = -112.0 + float(i) * 18.5
-        var peak_z: float = -82.0 - float(i % 3) * 9.0
-        var peak_height: float = 22.0 + float((i * 7) % 5) * 5.0
-        _make_mountain(Vector3(peak_x, 0, peak_z), 13.0 + float(i % 4) * 3.0, peak_height, Color(0.20, 0.29, 0.30))
-        _make_mountain(Vector3(peak_x + 5.0, 0, peak_z + 8.0), 8.0, peak_height * 0.72, Color(0.25, 0.34, 0.32))
-    # Main village road, branching lanes, river and a stone bridge.
-    _box(self, Vector3(0, 0.015, 5), Vector3(42, 0.05, 13), Color(0.48, 0.39, 0.27), "Village dirt road")
-    _box(self, Vector3(0, 0.02, -13), Vector3(7, 0.06, 35), Color(0.48, 0.39, 0.27), "North road")
-    _box(self, Vector3(27, 0.02, -5), Vector3(34, 0.06, 6), Color(0.48, 0.39, 0.27), "East road")
-    _make_river_and_bridge()
-    _make_village_fence()
-    _make_farm_plots()
-    for i in range(5):
-        _make_house(Vector3(-17 + i * 8.5, 0, -5))
-    # trees, rocks and lamp posts around the world
-    for i in range(58):
-        var x: float = sin(float(i) * 12.7) * 47.0
-        var z: float = cos(float(i) * 8.3) * 43.0
-        if absf(x) < 24.0 and z > -17.0 and z < 15.0:
-            continue
-        if x > 45.0 and absf(z) < 8.0:
-            continue
-        _make_tree(Vector3(x, 0, z))
-    for i in range(9):
-        _make_rock(Vector3(-34 + i * 8, 0, 17 + sin(i * 2.0) * 4))
-    _make_portal(Vector3(0, 0, -19))
-    _make_animal(Vector3(-12, 0, 12), Color(0.91, 0.53, 0.12), "TIGER", true)
-    _make_animal(Vector3(13, 0, 12), Color(0.76, 0.58, 0.28), "LION", false)
-    _make_goblin_camp(Vector3(25, 0, -27))
-    _make_city_gate(Vector3(-30, 0, -30))
-    _spawn_goblins()
-    _spawn_villagers()
-
-func _make_mountain(pos: Vector3, radius: float, height: float, color: Color) -> void:
-    var peak := MeshInstance3D.new()
-    var cone := CylinderMesh.new()
-    cone.top_radius = 0.0
-    cone.bottom_radius = radius
-    cone.height = height
-    cone.radial_segments = 7
-    peak.mesh = cone
-    peak.material_override = _mat(color)
-    peak.position = pos + Vector3(0, height * 0.5 - 1.0, 0)
-    add_child(peak)
-    var snow_cap := MeshInstance3D.new()
-    var cap := CylinderMesh.new()
-    cap.top_radius = 0.0
-    cap.bottom_radius = radius * 0.30
-    cap.height = height * 0.23
-    cap.radial_segments = 7
-    snow_cap.mesh = cap
-    snow_cap.material_override = _mat(Color(0.72, 0.79, 0.78))
-    snow_cap.position = pos + Vector3(0, height * 0.88, 0)
-    add_child(snow_cap)
-
-func _make_river_and_bridge() -> void:
-    var water := MeshInstance3D.new()
-    var water_mesh := PlaneMesh.new()
-    water_mesh.size = Vector2(13, 190)
-    water.mesh = water_mesh
-    var water_mat := _mat(Color(0.08, 0.34, 0.48), 0.18)
-    water_mat.metallic = 0.18
-    water_mat.roughness = 0.16
-    water.material_override = water_mat
-    water.position = Vector3(55, 0.035, -8)
-    add_child(water)
-    for side in [-1.0, 1.0]:
-        _box(self, Vector3(55 + side * 7.2, 0.12, -8), Vector3(1.1, 0.35, 190), Color(0.35, 0.39, 0.31), "River bank")
-    _box(self, Vector3(55, 0.45, 4), Vector3(17, 0.55, 8), Color(0.48, 0.47, 0.42), "Stone bridge deck")
-    for side in [-1.0, 1.0]:
-        _box(self, Vector3(55 + side * 7.7, 1.05, 4), Vector3(0.45, 1.2, 8), Color(0.39, 0.40, 0.37), "Bridge rail")
-
-func _make_village_fence() -> void:
-    for side in [-1.0, 1.0]:
-        for i in range(15):
-            var z: float = -13.0 + float(i) * 2.0
-            _box(self, Vector3(side * 25.0, 0.75, z), Vector3(0.18, 1.5, 0.18), Color(0.30, 0.19, 0.10), "Fence post")
-        for row in range(2):
-            _box(self, Vector3(side * 25.0, 0.45 + float(row) * 0.55, 1.0), Vector3(0.18, 0.14, 28), Color(0.38, 0.25, 0.13), "Fence rail")
-
-func _make_farm_plots() -> void:
-    for plot in range(3):
-        var z: float = 20.0 + float(plot) * 8.0
-        _box(self, Vector3(-27, 0.025, z), Vector3(13, 0.05, 5), Color(0.27, 0.20, 0.12), "Ploughed field")
-        for row in range(5):
-            var crop_z: float = z - 1.8 + float(row) * 0.9
-            for col in range(10):
-                var crop_x: float = -32.5 + float(col) * 1.2
-                _cylinder(self, Vector3(crop_x, 0.32, crop_z), 0.055, 0.62, Color(0.30, 0.52, 0.19))
-
-func _make_house(pos: Vector3) -> void:
-    var h := Node3D.new()
-    h.position = pos
-    add_child(h)
-    _box(h, Vector3(0, 1.5, 0), Vector3(5.2, 3, 4.2), Color(0.79, 0.63, 0.39), "Stone and plaster walls")
-    _box(h, Vector3(0, 0.95, 2.13), Vector3(0.9, 1.9, 0.12), Color(0.19, 0.10, 0.07), "Wooden door")
-    _box(h, Vector3(-1.55, 1.9, 2.16), Vector3(0.9, 0.8, 0.12), Color(0.18, 0.43, 0.52), "Window glass")
-    _box(h, Vector3(-1.55, 1.9, 2.23), Vector3(1.08, 0.10, 0.10), Color(0.28, 0.17, 0.09), "Window lintel")
-    _box(h, Vector3(-1.55, 1.9, 2.23), Vector3(0.10, 0.92, 0.10), Color(0.28, 0.17, 0.09), "Window frame")
-    _box(h, Vector3(1.55, 1.9, 2.16), Vector3(0.9, 0.8, 0.12), Color(0.18, 0.43, 0.52), "Second window")
-    _box(h, Vector3(0.37, 0.98, 2.23), Vector3(0.08, 0.08, 0.08), Color(0.86, 0.65, 0.20), "Door handle")
-    var roof := MeshInstance3D.new()
-    var prism := PrismMesh.new()
-    prism.size = Vector3(6.1, 2.0, 5.0)
-    roof.mesh = prism
-    roof.material_override = _mat(Color(0.42, 0.16, 0.11))
-    roof.position = Vector3(0, 3.8, 0)
-    h.add_child(roof)
-    _box(h, Vector3(1.7, 4.3, -1.3), Vector3(0.6, 1.2, 0.6), Color(0.35, 0.31, 0.27), "Chimney")
-
-func _make_tree(pos: Vector3) -> void:
-    var seed_value: float = absf(sin(pos.x * 13.7 + pos.z * 4.9))
-    var trunk_height: float = 2.6 + seed_value * 1.5
-    var crown_scale: float = 0.85 + seed_value * 0.55
-    _cylinder(self, pos + Vector3(0, trunk_height * 0.5, 0), 0.24 + seed_value * 0.12, trunk_height, Color(0.25, 0.13, 0.07))
-    _sphere(self, pos + Vector3(0, trunk_height + 0.55, 0), 1.45, Color(0.10, 0.31 + seed_value * 0.08, 0.14), Vector3(crown_scale, 1.18, crown_scale))
-    _sphere(self, pos + Vector3(0.72, trunk_height + 0.25, 0.20), 0.92, Color(0.13, 0.37, 0.16), Vector3(crown_scale, 1.0, crown_scale))
-    _sphere(self, pos + Vector3(-0.62, trunk_height + 0.38, -0.18), 0.88, Color(0.16, 0.40, 0.18), Vector3(crown_scale, 1.0, crown_scale))
-
-func _make_rock(pos: Vector3) -> void:
-    var r := _sphere(self, pos + Vector3(0, 0.55, 0), 1.0, Color(0.35, 0.38, 0.34), Vector3(1.4, 0.75, 1.0))
-    r.rotate_y(pos.x)
-
-func _make_portal(pos: Vector3) -> void:
-    var ring := MeshInstance3D.new()
-    var torus := TorusMesh.new()
-    torus.inner_radius = 1.65
-    torus.outer_radius = 1.95
-    ring.mesh = torus
-    var glow := _mat(Color(0.05, 0.82, 1.0), 0.25)
-    glow.emission_enabled = true
-    glow.emission = Color(0.02, 0.65, 1.0)
-    glow.emission_energy_multiplier = 2.5
-    ring.material_override = glow
-    ring.position = pos + Vector3(0, 2.2, 0)
-    ring.rotation.x = deg_to_rad(90)
-    add_child(ring)
-    _box(self, pos + Vector3(0, 0.15, 0), Vector3(5, 0.3, 1.2), Color(0.27, 0.31, 0.35))
-
-func _make_animal(pos: Vector3, coat: Color, title: String, striped: bool) -> void:
-    var animal := Node3D.new()
-    animal.position = pos
-    add_child(animal)
-    _sphere(animal, Vector3(0, 1.15, 0), 0.8, coat, Vector3(1.55, 0.78, 0.72))
-    _sphere(animal, Vector3(1.0, 1.5, 0), 0.48, coat, Vector3(1.0, 0.95, 0.9))
-    for side in [-1.0, 1.0]:
-        _sphere(animal, Vector3(1.2, 1.95, side * 0.28), 0.16, Color(0.9, 0.78, 0.55))
-        _sphere(animal, Vector3(1.38, 1.55, side * 0.27), 0.09, Color(0.04, 0.03, 0.02))
-        _cylinder(animal, Vector3(-0.55, 0.48, side * 0.42), 0.16, 0.85, coat)
-    if striped:
-        for i in range(4):
-            var stripe := _box(animal, Vector3(-0.65 + i * 0.42, 1.28, 0.67), Vector3(0.13, 0.85, 0.06), Color(0.12, 0.08, 0.04))
-            stripe.rotation.z = -0.25
-    else:
-        _sphere(animal, Vector3(1.15, 2.1, 0), 0.18, Color(0.58, 0.35, 0.12), Vector3(1.5, 1.0, 1.0))
-    var label := Label3D.new()
-    label.text = title
-    label.position = Vector3(0, 3.0, 0)
-    label.font_size = 48
-    label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-    animal.add_child(label)
-
-func _make_goblin_camp(pos: Vector3) -> void:
-    for i in range(3):
-        var g := Node3D.new()
-        g.position = pos + Vector3(i * 2.4, 0, (i % 2) * 2.0)
-        add_child(g)
-        _sphere(g, Vector3(0, 1.45, 0), 0.55, Color(0.24, 0.56, 0.19), Vector3(0.8, 1.0, 0.7))
-        _sphere(g, Vector3(0, 2.15, 0), 0.48, Color(0.28, 0.65, 0.22))
-        _sphere(g, Vector3(-0.18, 2.2, 0.4), 0.08, Color(1.0, 0.1, 0.04))
-        _sphere(g, Vector3(0.18, 2.2, 0.4), 0.08, Color(1.0, 0.1, 0.04))
-        _cylinder(g, Vector3(0, 0.75, 0), 0.14, 0.8, Color(0.25, 0.25, 0.22))
-    _box(self, pos + Vector3(2, 0.5, -2), Vector3(7, 1, 5), Color(0.32, 0.22, 0.15), "Goblin camp")
-
-func _make_city_gate(pos: Vector3) -> void:
-    for side in [-1.0, 1.0]:
-        _box(self, pos + Vector3(side * 5, 4, 0), Vector3(3, 8, 3), Color(0.47, 0.48, 0.44), "City gate tower")
-    _box(self, pos + Vector3(0, 7, 0), Vector3(13, 2, 3), Color(0.38, 0.39, 0.36), "City arch")
-    var sign := Label3D.new()
-    sign.text = "KINGDOM CITY"
-    sign.position = pos + Vector3(0, 9, 1.8)
-    sign.font_size = 64
-    sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-    add_child(sign)
-
 func _make_player() -> void:
     player = CharacterBody3D.new()
-    player.position = Vector3(0, 1.2, 17)
+    player.name = "Runner"
+    player.position = Vector3(0,0.05,0)
     add_child(player)
+    var collider := CollisionShape3D.new()
+    var capsule := CapsuleShape3D.new()
+    capsule.radius = 0.48
+    capsule.height = 1.9
+    collider.shape = capsule
+    collider.position.y = 0.95
+    player.add_child(collider)
     player_visual = Node3D.new()
-    player_visual.name = "AnimatedHero"
-    player_visual.set_script(humanoid_script)
+    player_visual.name = "RunnerCharacter"
     player.add_child(player_visual)
-    var col := CollisionShape3D.new()
-    var shape := CapsuleShape3D.new()
-    shape.radius = 0.42
-    shape.height = 1.8
-    col.shape = shape
-    col.position.y = 0.9
-    player.add_child(col)
-    camera = Camera3D.new()
-    camera.current = true
-    camera.fov = 72
-    add_child(camera)
-    camera.position = Vector3(0, 5, 25)
-    camera.look_at(player.global_position, Vector3.UP)
+    _build_character(player_visual)
+
+func _build_character(root: Node3D) -> void:
+    var skin := _material(Color(0.86,0.57,0.38))
+    var jacket := _material(Color(0.95,0.20,0.36))
+    var pants := _material(Color(0.08,0.25,0.68))
+    var dark := _material(Color(0.06,0.08,0.12))
+    var body := MeshInstance3D.new()
+    var bm := CapsuleMesh.new()
+    bm.radius = 0.34
+    bm.height = 0.92
+    body.mesh = bm
+    body.material_override = jacket
+    body.position.y = 1.02
+    root.add_child(body)
+    var head := MeshInstance3D.new()
+    var hm := SphereMesh.new()
+    hm.radius = 0.27
+    hm.height = 0.54
+    head.mesh = hm
+    head.material_override = skin
+    head.position = Vector3(0,1.72,0)
+    root.add_child(head)
+    var hair := MeshInstance3D.new()
+    var hairm := SphereMesh.new()
+    hairm.radius = 0.28
+    hairm.height = 0.30
+    hair.mesh = hairm
+    hair.material_override = dark
+    hair.position = Vector3(0,1.88,0.02)
+    root.add_child(hair)
+    for side in [-1.0,1.0]:
+        var leg := MeshInstance3D.new()
+        var lm := CapsuleMesh.new()
+        lm.radius = 0.14
+        lm.height = 0.78
+        leg.mesh = lm
+        leg.material_override = pants
+        leg.position = Vector3(side*0.19,0.48,0)
+        root.add_child(leg)
+        var shoe := MeshInstance3D.new()
+        var sm := BoxMesh.new()
+        sm.size = Vector3(0.32,0.16,0.46)
+        shoe.mesh = sm
+        shoe.material_override = dark
+        shoe.position = Vector3(side*0.19,0.12,-0.08)
+        root.add_child(shoe)
+        var arm := MeshInstance3D.new()
+        var am := CapsuleMesh.new()
+        am.radius = 0.12
+        am.height = 0.72
+        arm.mesh = am
+        arm.material_override = jacket
+        arm.position = Vector3(side*0.43,1.02,0)
+        arm.rotation.z = side * -0.18
+        root.add_child(arm)
+
+func _make_camera() -> void:
+    follow_camera = Camera3D.new()
+    follow_camera.name = "RunnerFollowCamera"
+    follow_camera.position = Vector3(0,5.2,9.5)
+    follow_camera.rotation_degrees = Vector3(-19,0,0)
+    follow_camera.fov = 72
+    follow_camera.current = true
+    add_child(follow_camera)
+
+func _update_camera(delta: float) -> void:
+    var target := Vector3(player.position.x * 0.32, 5.0 + jump_height * 0.18, player.position.z + 9.5)
+    follow_camera.position = follow_camera.position.lerp(target, minf(1.0,delta*5.0))
+    follow_camera.look_at(Vector3(player.position.x*0.25,1.2,player.position.z-7.0),Vector3.UP)
 
 func _move_player(delta: float) -> void:
-    var v := Vector2.ZERO
-    v.x = Input.get_action_strength("move_right") - Input.get_action_strength("move_left")
-    v.y = Input.get_action_strength("move_back") - Input.get_action_strength("move_forward")
-    v += move_vector
-    v = v.limit_length(1.0)
-    var forward := Vector3(sin(camera_yaw), 0, cos(camera_yaw))
-    var right := Vector3(forward.z, 0, -forward.x)
-    var direction := right * v.x + forward * v.y
-    player.velocity.x = direction.x * SPEED
-    player.velocity.z = direction.z * SPEED
-    if not player.is_on_floor():
-        player.velocity.y -= 20.0 * delta
+    var target_x := float(lane - 1) * LANE_WIDTH
+    player.position.x = move_toward(player.position.x,target_x,delta*13.0)
+    vertical_speed -= GRAVITY * delta
+    jump_height += vertical_speed * delta
+    if jump_height <= 0.0:
+        jump_height = 0.0
+        vertical_speed = 0.0
+    player.position.y = 0.05 + jump_height
+    if slide_time > 0.0:
+        slide_time -= delta
+        player_visual.scale.y = 0.55
     else:
-        player.velocity.y = -0.1
-    if direction.length() > 0.1:
-        player.rotation.y = lerp_angle(player.rotation.y, atan2(direction.x, direction.z), delta * 9.0)
+        player_visual.scale.y = 1.0
+    player_visual.position.y = 0.0
+    player_visual.rotation.z = lerpf(player_visual.rotation.z,clampf((target_x-player.position.x)*-0.06,-0.16,0.16),delta*8.0)
+    player_visual.rotation.x = sin(distance*0.55)*0.035 if jump_height == 0.0 else 0.0
+    player.velocity = Vector3.ZERO
     player.move_and_slide()
-    if player_visual: player_visual.set_moving(direction.length() > 0.1)
 
-func _follow_camera(delta: float) -> void:
-    var target := player.global_position + Vector3(0, 4.2, 8.5).rotated(Vector3.UP, camera_yaw)
-    camera.global_position = camera.global_position.lerp(target, delta * 5.0)
-    camera.look_at(player.global_position + Vector3(0, 1.1, 0), Vector3.UP)
+func _change_lane(direction: int) -> void:
+    lane = clampi(lane + direction,0,2)
+
+func _jump() -> void:
+    if jump_height <= 0.02 and slide_time <= 0.0:
+        vertical_speed = JUMP_FORCE
+
+func _slide() -> void:
+    if jump_height <= 0.05:
+        slide_time = 0.85
 
 func _make_hud() -> void:
     hud = CanvasLayer.new()
     add_child(hud)
     var panel := ColorRect.new()
-    panel.color = Color(0.025, 0.06, 0.07, 0.82)
-    panel.position = Vector2(0, 0)
-    panel.size = Vector2(1280, 64)
-    panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+    panel.color = Color(0.02,0.04,0.08,0.58)
+    panel.anchor_left = 0.0
+    panel.anchor_right = 1.0
+    panel.offset_bottom = 92
     hud.add_child(panel)
-    var title := Label.new()
-    title.text = "JAMNAI  •  MAGIC WORLD 3D"
-    title.position = Vector2(24, 12)
-    title.add_theme_font_size_override("font_size", 28)
-    panel.add_child(title)
-    xp_label = Label.new()
-    xp_label.position = Vector2(930, 12)
-    xp_label.add_theme_font_size_override("font_size", 26)
-    panel.add_child(xp_label)
-    message_label = Label.new()
-    message_label.text = "Explore the village • Find the portal • Beware the goblins"
-    message_label.position = Vector2(390, 76)
-    message_label.add_theme_font_size_override("font_size", 22)
+    score_label = _label("SCORE  0",28,Color.WHITE)
+    score_label.position = Vector2(22,14)
+    hud.add_child(score_label)
+    coin_label = _label("◆ 0",24,Color(1.0,0.83,0.18))
+    coin_label.position = Vector2(22,53)
+    hud.add_child(coin_label)
+    world_label = _label("JAMNAI WORLD",22,Color(0.55,0.92,1.0))
+    world_label.anchor_left = 1.0
+    world_label.anchor_right = 1.0
+    world_label.offset_left = -280
+    world_label.offset_right = -18
+    world_label.position.y = 18
+    world_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    hud.add_child(world_label)
+    message_label = _label("RUN • COLLECT • SURVIVE",20,Color.WHITE)
+    message_label.anchor_left = 0.5
+    message_label.anchor_right = 0.5
+    message_label.offset_left = -220
+    message_label.offset_right = 220
+    message_label.position.y = 104
+    message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     hud.add_child(message_label)
-    _make_button("↑", Vector2(92, 500), Vector2(76, 64), func(): move_vector = Vector2(0, -1))
-    _make_button("↓", Vector2(92, 630), Vector2(76, 64), func(): move_vector = Vector2(0, 1))
-    _make_button("←", Vector2(12, 565), Vector2(76, 64), func(): move_vector = Vector2(-1, 0))
-    _make_button("→", Vector2(172, 565), Vector2(76, 64), func(): move_vector = Vector2(1, 0))
-    _make_button("STOP", Vector2(92, 565), Vector2(76, 64), func(): move_vector = Vector2.ZERO)
-    _make_button("CAST MAGIC", Vector2(1040, 555), Vector2(210, 76), _cast_spell)
-    _make_button("SWORD", Vector2(900, 465), Vector2(150, 64), _sword_attack)
-    _make_button("BUILD HOUSE", Vector2(15, 80), Vector2(180, 56), _build_house)
-    _make_button("JUMP", Vector2(1080, 465), Vector2(140, 64), _jump)
-    _make_button("LOOK LEFT", Vector2(920, 645), Vector2(145, 58), func(): camera_yaw -= 0.18)
-    _make_button("LOOK RIGHT", Vector2(1080, 645), Vector2(165, 58), func(): camera_yaw += 0.18)
+    _make_button("◀",Vector2(24,-112),Vector2(84,72),Vector2(0,1),Vector2(0,1),func(): _change_lane(-1))
+    _make_button("▶",Vector2(118,-112),Vector2(84,72),Vector2(0,1),Vector2(0,1),func(): _change_lane(1))
+    _make_button("JUMP",Vector2(-202,-112),Vector2(92,72),Vector2(1,1),Vector2(1,1),func(): _jump())
+    _make_button("SLIDE",Vector2(-102,-112),Vector2(92,72),Vector2(1,1),Vector2(1,1),func(): _slide())
 
-func _make_button(text_value: String, pos: Vector2, size_value: Vector2, action: Callable) -> void:
+func _label(value: String, font_size: int, color: Color) -> Label:
+    var l := Label.new()
+    l.text = value
+    l.add_theme_font_size_override("font_size",font_size)
+    l.add_theme_color_override("font_color",color)
+    l.add_theme_color_override("font_shadow_color",Color(0,0,0,0.8))
+    l.add_theme_constant_override("shadow_offset_x",2)
+    l.add_theme_constant_override("shadow_offset_y",2)
+    return l
+
+func _make_button(text_value: String, offset: Vector2, size: Vector2, anchor_x: Vector2, anchor_y: Vector2, callback: Callable) -> void:
     var b := Button.new()
     b.text = text_value
-    b.position = pos
-    b.size = size_value
-    b.add_theme_font_size_override("font_size", 20)
-    b.add_theme_color_override("font_color", Color.WHITE)
-    b.add_theme_stylebox_override("normal", _button_style(Color(0.06, 0.22, 0.27, 0.88)))
-    b.add_theme_stylebox_override("hover", _button_style(Color(0.08, 0.42, 0.48, 0.95)))
-    b.pressed.connect(action)
+    b.anchor_left = anchor_x.x
+    b.anchor_right = anchor_x.y
+    b.anchor_top = anchor_y.x
+    b.anchor_bottom = anchor_y.y
+    b.offset_left = offset.x
+    b.offset_top = offset.y
+    b.offset_right = offset.x + size.x
+    b.offset_bottom = offset.y + size.y
+    b.add_theme_font_size_override("font_size",22)
+    b.add_theme_color_override("font_color",Color.WHITE)
+    b.add_theme_stylebox_override("normal",_button_style(Color(0.05,0.18,0.34,0.88)))
+    b.add_theme_stylebox_override("pressed",_button_style(Color(0.08,0.48,0.72,0.95)))
+    b.pressed.connect(callback)
     hud.add_child(b)
 
 func _button_style(color: Color) -> StyleBoxFlat:
     var s := StyleBoxFlat.new()
     s.bg_color = color
-    s.corner_radius_top_left = 14
-    s.corner_radius_top_right = 14
-    s.corner_radius_bottom_left = 14
-    s.corner_radius_bottom_right = 14
+    s.corner_radius_top_left = 18
+    s.corner_radius_top_right = 18
+    s.corner_radius_bottom_left = 18
+    s.corner_radius_bottom_right = 18
     s.border_width_left = 2
     s.border_width_right = 2
     s.border_width_top = 2
     s.border_width_bottom = 2
-    s.border_color = Color(0.2, 0.8, 0.9, 0.9)
+    s.border_color = Color(0.42,0.82,1.0,0.9)
     return s
 
-func _cast_spell() -> void:
-    if spell_cooldown > 0.0:
-        return
-    spell_cooldown = 0.6
-    var colors := [Color(1.0, 0.24, 0.04), Color(0.2, 0.75, 1.0), Color(0.9, 0.85, 0.1), Color(0.2, 1.0, 0.55)]
-    var orb := MeshInstance3D.new()
-    var mesh := SphereMesh.new()
-    mesh.radius = 0.5
-    orb.mesh = mesh
-    var mat := _mat(colors[spell_index], 0.2)
-    mat.emission_enabled = true
-    mat.emission = colors[spell_index]
-    mat.emission_energy_multiplier = 2.8
-    orb.material_override = mat
-    orb.position = player.global_position + Vector3(0, 1.8, -2.0).rotated(Vector3.UP, player.rotation.y)
-    add_child(orb)
-    var tween := create_tween()
-    var forward := -player.global_transform.basis.z
-    var hit_target: Node3D = null
-    var best_distance := 18.0
-    for enemy in get_tree().get_nodes_in_group("enemies"):
-        if not is_instance_valid(enemy):
-            continue
-        var offset: Vector3 = enemy.global_position - player.global_position
-        var distance := offset.length()
-        if distance < best_distance and distance > 0.1 and forward.dot(offset.normalized()) > 0.45:
-            best_distance = distance
-            hit_target = enemy
-    if hit_target and hit_target.has_method("take_hit"):
-        hit_target.take_hit(45.0)
-        message_label.text = spells[spell_index] + " HIT!  ENEMY DAMAGED"
-    tween.tween_property(orb, "position", orb.position + forward * 12.0, 0.55)
-    tween.tween_callback(orb.queue_free)
-    xp += 25
-    if xp >= 100:
-        xp -= 100
-        level += 1
-    message_label.text = spells[spell_index] + " CAST!  +25 XP"
-    spell_index = (spell_index + 1) % spells.size()
-    _update_xp()
-
-func _jump() -> void:
-    if player.is_on_floor():
-        player.velocity.y = 8.0
-
-func _update_xp() -> void:
-    xp_label.text = "LEVEL %d   •   XP %d/100   •   HP %d   •   GOLD %d" % [level, xp, int(player_health), gold]
-
-func _input(event: InputEvent) -> void:
-    if event is InputEventScreenTouch:
-        if event.pressed:
-            touch_start = event.position
-        else:
-            move_vector = Vector2.ZERO
-    elif event is InputEventScreenDrag:
-        if event.position.x < 330 and event.position.y > 430:
-            move_vector = (event.position - Vector2(130, 595)).normalized()
-        elif event.position.x > 850:
-            camera_yaw -= event.relative.x * 0.004
-            camera_pitch = clampf(camera_pitch - event.relative.y * 0.002, -0.6, 0.1)
-
-func _spawn_goblins() -> void:
+func _spawn_initial_world() -> void:
     for i in range(5):
-        var enemy = Node3D.new()
-        enemy.set_script(enemy_script)
-        enemy.position = Vector3(22.0 + i * 2.5, 0, -24.0 - (i % 2) * 3.0)
-        enemy.target = player
-        add_child(enemy)
+        _create_segment(-float(i)*SEGMENT_LENGTH)
+    next_segment = 5.0*SEGMENT_LENGTH
+    for i in range(9):
+        _spawn_pattern(28.0 + float(i)*24.0)
 
-func _spawn_villagers() -> void:
-    for i in range(6):
-        var person = Node3D.new()
-        person.set_script(villager_script)
-        person.position = Vector3(-13.0 + (i % 3) * 12.0, 0, -1.0 + (i / 3) * 5.0)
-        add_child(person)
+func _create_segment(z_position: float) -> void:
+    var segment := Node3D.new()
+    segment.position.z = z_position
+    world_root.add_child(segment)
+    var biome := int(floor(maxf(0.0,distance + absf(z_position))/WORLD_LENGTH)) % worlds.size()
+    var ground_color := [Color(0.16,0.18,0.23),Color(0.12,0.24,0.16),Color(0.68,0.78,0.86),Color(0.55,0.36,0.20)][biome]
+    _mesh_box(segment,Vector3(0,-0.48,-SEGMENT_LENGTH*0.5),Vector3(12,0.8,SEGMENT_LENGTH),ground_color,"TrackBase")
+    _mesh_box(segment,Vector3(0,-0.04,-SEGMENT_LENGTH*0.5),Vector3(9.4,0.12,SEGMENT_LENGTH),Color(0.12,0.13,0.17),"RunningRoad")
+    for x in [-LANE_WIDTH*0.5,LANE_WIDTH*0.5]:
+        _mesh_box(segment,Vector3(x,0.035,-SEGMENT_LENGTH*0.5),Vector3(0.055,0.035,SEGMENT_LENGTH),Color(0.78,0.83,0.86),"LaneMark")
+    for side in [-1.0,1.0]:
+        _mesh_box(segment,Vector3(side*4.9,0.22,-SEGMENT_LENGTH*0.5),Vector3(0.28,0.5,SEGMENT_LENGTH),Color(0.28,0.32,0.38),"TrackBarrier")
+    _decorate_segment(segment,biome,z_position)
+    segments.append(segment)
 
-func take_player_damage(amount: float) -> void:
-    player_health = maxf(0.0, player_health - amount)
-    message_label.text = "UNDER ATTACK!  HP %d" % int(player_health)
-    _update_xp()
-    if player_health <= 0:
-        player_health = 100.0
-        player.global_position = Vector3(0, 1.2, 17)
-        message_label.text = "You were rescued at the village shrine."
+func _decorate_segment(parent: Node3D, biome: int, z_position: float) -> void:
+    for side in [-1.0,1.0]:
+        for i in range(3):
+            var z := -5.0 - float(i)*14.0
+            var x := side * (8.0 + rng.randf_range(0.0,5.0))
+            if biome == 0:
+                _mesh_box(parent,Vector3(x,2.0,z),Vector3(3.0,4.0+rng.randf()*5.0,3.0),Color(0.12,0.25,0.38).lerp(Color(0.3,0.42,0.55),rng.randf()),"CityTower")
+                _mesh_box(parent,Vector3(x,4.0,z-1.56),Vector3(2.2,0.12,0.08),Color(0.1,0.8,1.0),"NeonWindow")
+            elif biome == 1:
+                _mesh_cylinder(parent,Vector3(x,1.8,z),0.34,3.6,Color(0.28,0.16,0.08))
+                _mesh_sphere(parent,Vector3(x,4.0,z),1.7,Color(0.08,0.38,0.17),Vector3(1.0,1.2,1.0))
+                _mesh_sphere(parent,Vector3(x+0.6,3.6,z),0.9,Color(0.12,0.52,0.22))
+            elif biome == 2:
+                _mesh_cylinder(parent,Vector3(x,1.1,z),0.28,2.2,Color(0.34,0.43,0.52))
+                _mesh_sphere(parent,Vector3(x,2.7,z),1.4,Color(0.85,0.92,1.0),Vector3(1.0,1.3,1.0))
+            else:
+                _mesh_cylinder(parent,Vector3(x,1.1,z),0.3,2.2,Color(0.35,0.22,0.12))
+                _mesh_sphere(parent,Vector3(x,2.4,z),1.5,Color(0.72,0.43,0.18),Vector3(1.0,0.8,1.0))
 
-func on_enemy_defeated(where: Vector3) -> void:
-    xp += 35
-    gold += 20
-    if xp >= 100:
-        xp -= 100
-        level += 1
-        message_label.text = "LEVEL UP! New magic unlocked."
+func _spawn_pattern(at_distance: float) -> void:
+    var pattern := rng.randi_range(0,4)
+    if pattern == 0:
+        _spawn_obstacle(rng.randi_range(0,2),at_distance,"crate")
+        _spawn_coin_line((lane+1)%3,at_distance+5.0,5)
+    elif pattern == 1:
+        var safe_lane := rng.randi_range(0,2)
+        for l in range(3):
+            if l != safe_lane:
+                _spawn_obstacle(l,at_distance,"barrier")
+        _spawn_coin_line(safe_lane,at_distance,6)
+    elif pattern == 2:
+        _spawn_coin_line(rng.randi_range(0,2),at_distance,8)
+        _spawn_obstacle(rng.randi_range(0,2),at_distance+18.0,"arch")
+    elif pattern == 3:
+        var l := rng.randi_range(0,2)
+        _spawn_obstacle(l,at_distance,"arch")
+        _spawn_coin_line(l,at_distance+5.0,5)
     else:
-        message_label.text = "Goblin defeated! +35 XP  +20 GOLD"
-    _update_xp()
+        _spawn_coin_line(0,at_distance,4)
+        _spawn_coin_line(1,at_distance+5.0,4)
+        _spawn_coin_line(2,at_distance+10.0,4)
 
-func _nearest_enemy(max_distance: float) -> Node3D:
-    var nearest: Node3D = null
-    var best := max_distance
-    for e in get_tree().get_nodes_in_group("enemies"):
-        if not is_instance_valid(e): continue
-        var d := player.global_position.distance_to(e.global_position)
-        if d < best:
-            best = d
-            nearest = e
-    return nearest
-
-func _sword_attack() -> void:
-    var enemy := _nearest_enemy(4.2)
-    if enemy:
-        enemy.take_hit(55.0)
-        message_label.text = "MAGIC SWORD STRIKE!"
+func _spawn_obstacle(lane_index: int, at_distance: float, kind: String) -> void:
+    var node := Node3D.new()
+    node.name = "Obstacle_" + kind
+    node.position = Vector3(float(lane_index-1)*LANE_WIDTH,0.0,-at_distance)
+    world_root.add_child(node)
+    if kind == "crate":
+        _mesh_box(node,Vector3(0,0.8,0),Vector3(1.5,1.6,1.2),Color(0.62,0.30,0.12),"WoodCrate")
+        _mesh_box(node,Vector3(0,0.8,-0.62),Vector3(1.1,0.12,0.06),Color(0.9,0.68,0.25),"CrateStripe")
+    elif kind == "barrier":
+        _mesh_box(node,Vector3(0,0.7,0),Vector3(2.1,1.4,0.45),Color(0.9,0.16,0.08),"RoadBarrier")
+        _mesh_box(node,Vector3(0,0.9,-0.25),Vector3(1.8,0.18,0.08),Color(1.0,0.82,0.12),"WarningStripe")
     else:
-        message_label.text = "No enemy in sword range."
+        _mesh_box(node,Vector3(0,1.0,0),Vector3(2.5,0.22,0.35),Color(0.16,0.7,0.88),"SlideUnderBar")
+        for side in [-1.0,1.0]:
+            _mesh_box(node,Vector3(side*1.05,0.5,0),Vector3(0.18,1.0,0.2),Color(0.16,0.7,0.88),"ArchPost")
+    node.set_meta("kind",kind)
+    node.set_meta("at_distance",at_distance)
+    entities.append(node)
 
-func _build_house() -> void:
-    if gold < 100:
-        message_label.text = "Need 100 gold to build a house."
-        return
-    gold -= 100
-    var pos := Vector3(-20 + (house_count % 4) * 7.0, 0, 13 + (house_count / 4) * 7.0)
-    _make_house(pos)
-    house_count += 1
-    message_label.text = "New house built! Village is growing."
-    _update_xp()
+func _spawn_coin_line(lane_index: int, at_distance: float, count: int) -> void:
+    for i in range(count):
+        var coin := Node3D.new()
+        coin.name = "GoldCoin"
+        coin.position = Vector3(float(lane_index-1)*LANE_WIDTH,1.25,-(at_distance+float(i)*2.4))
+        world_root.add_child(coin)
+        var mesh := MeshInstance3D.new()
+        var cm := CylinderMesh.new()
+        cm.top_radius = 0.48
+        cm.bottom_radius = 0.48
+        cm.height = 0.12
+        mesh.mesh = cm
+        mesh.material_override = _material(Color(1.0,0.72,0.08),0.72,0.22)
+        mesh.rotation.x = PI*0.5
+        coin.add_child(mesh)
+        coin.set_meta("kind","coin")
+        coin.set_meta("at_distance",at_distance+float(i)*2.4)
+        entities.append(coin)
+
+func _maintain_world() -> void:
+    while next_segment < distance + 230.0:
+        _create_segment(-next_segment)
+        next_segment += SEGMENT_LENGTH
+    while next_spawn < distance + 230.0:
+        _spawn_pattern(next_spawn)
+        next_spawn += rng.randf_range(22.0,30.0)
+    for s in segments:
+        if is_instance_valid(s) and -s.position.z < distance - 100.0:
+            s.queue_free()
+    segments = segments.filter(func(s): return is_instance_valid(s))
+    for e in entities:
+        if is_instance_valid(e) and float(e.get_meta("at_distance",0.0)) < distance - 18.0:
+            e.queue_free()
+    entities = entities.filter(func(e): return is_instance_valid(e))
+
+func _check_pickups_and_hits() -> void:
+    for e in entities:
+        if not is_instance_valid(e):
+            continue
+        var at_d := float(e.get_meta("at_distance",0.0))
+        if absf(distance-at_d) > 1.35:
+            continue
+        var e_lane := int(round(e.position.x/LANE_WIDTH))+1
+        if e_lane != lane:
+            continue
+        var kind := str(e.get_meta("kind",""))
+        if kind == "coin":
+            coins += 1
+            e.queue_free()
+        elif kind == "crate" or kind == "barrier":
+            if jump_height < 1.15:
+                _game_over()
+                return
+        elif kind == "arch":
+            if slide_time <= 0.0:
+                _game_over()
+                return
+
+func _update_world_theme() -> void:
+    var new_index := int(floor(distance/WORLD_LENGTH)) % worlds.size()
+    if new_index != world_index:
+        world_index = new_index
+        world_label.text = worlds[world_index]
+        message_label.text = "NEW DIMENSION: " + worlds[world_index]
+        var env_node := get_node_or_null("WorldEnvironment") as WorldEnvironment
+        if env_node and env_node.environment:
+            env_node.environment.background_color = world_colors[world_index]
+
+func _update_hud() -> void:
+    score_label.text = "SCORE  " + str(score)
+    coin_label.text = "◆  " + str(coins)
+
+func _game_over() -> void:
+    alive = false
+    message_label.text = "GAME OVER  •  SCORE " + str(score)
+    var retry := Button.new()
+    retry.text = "PLAY AGAIN"
+    retry.anchor_left = 0.5
+    retry.anchor_right = 0.5
+    retry.anchor_top = 0.5
+    retry.anchor_bottom = 0.5
+    retry.offset_left = -115
+    retry.offset_right = 115
+    retry.offset_top = -32
+    retry.offset_bottom = 32
+    retry.add_theme_font_size_override("font_size",24)
+    retry.pressed.connect(_restart)
+    hud.add_child(retry)
+
+func _restart() -> void:
+    get_tree().reload_current_scene()
