@@ -186,7 +186,7 @@ func _build_character(root: Node3D) -> void:
     hair.material_override = dark
     hair.position = Vector3(0,1.88,0.02)
     root.add_child(hair)
-    for side in [-1.0,1.0]:
+    for side: float in [-1.0,1.0]:
         var leg := MeshInstance3D.new()
         var lm := CapsuleMesh.new()
         lm.radius = 0.14
@@ -348,16 +348,16 @@ func _create_segment(z_position: float) -> void:
     segment.position.z = z_position
     world_root.add_child(segment)
     var biome := int(floor(absf(z_position)/WORLD_LENGTH)) % worlds.size()
-    var ground_color := [Color(0.16,0.18,0.23),Color(0.12,0.24,0.16),Color(0.68,0.78,0.86),Color(0.55,0.36,0.20)][biome]
+    var ground_color: Color = [Color(0.16,0.18,0.23),Color(0.12,0.24,0.16),Color(0.68,0.78,0.86),Color(0.55,0.36,0.20)][biome]
     _mesh_box(segment,Vector3(0,-0.48,-SEGMENT_LENGTH*0.5),Vector3(12,0.8,SEGMENT_LENGTH),ground_color,"TrackBase")
     _mesh_box(segment,Vector3(0,-0.04,-SEGMENT_LENGTH*0.5),Vector3(9.4,0.12,SEGMENT_LENGTH),Color(0.12,0.13,0.17),"RunningRoad")
-    for x in [-LANE_WIDTH*0.5,LANE_WIDTH*0.5]:
+    for x: float in [-LANE_WIDTH*0.5,LANE_WIDTH*0.5]:
         _mesh_box(segment,Vector3(x,0.035,-SEGMENT_LENGTH*0.5),Vector3(0.055,0.035,SEGMENT_LENGTH),Color(0.78,0.83,0.86),"LaneMark")
     for side in [-1.0,1.0]:
         _mesh_box(segment,Vector3(side*4.9,0.22,-SEGMENT_LENGTH*0.5),Vector3(0.28,0.5,SEGMENT_LENGTH),Color(0.28,0.32,0.38),"TrackBarrier")
     _decorate_segment(segment,biome,z_position)
     if absf(z_position) > 1.0 and fposmod(absf(z_position),WORLD_LENGTH) < SEGMENT_LENGTH:
-        var portal_color := [Color(0.1,0.9,1.0),Color(0.4,1.0,0.45),Color(0.65,0.86,1.0),Color(1.0,0.56,0.18)][biome]
+        var portal_color: Color = [Color(0.1,0.9,1.0),Color(0.4,1.0,0.45),Color(0.65,0.86,1.0),Color(1.0,0.56,0.18)][biome]
         _mesh_box(segment,Vector3(-2.0,2.0,-4.0),Vector3(0.32,4.0,0.4),portal_color,"DimensionPortalLeft")
         _mesh_box(segment,Vector3(2.0,2.0,-4.0),Vector3(0.32,4.0,0.4),portal_color,"DimensionPortalRight")
         _mesh_box(segment,Vector3(0.0,4.0,-4.0),Vector3(4.3,0.32,0.4),portal_color,"DimensionPortalTop")
@@ -366,8 +366,8 @@ func _create_segment(z_position: float) -> void:
 func _decorate_segment(parent: Node3D, biome: int, z_position: float) -> void:
     for side in [-1.0,1.0]:
         for i in range(3):
-            var z := -5.0 - float(i)*14.0
-            var x := side * (8.0 + rng.randf_range(0.0,5.0))
+            var z: float = -5.0 - float(i)*14.0
+            var x: float = side * (8.0 + rng.randf_range(0.0,5.0))
             if biome == 0:
                 _mesh_box(parent,Vector3(x,2.0,z),Vector3(3.0,4.0+rng.randf()*5.0,3.0),Color(0.12,0.25,0.38).lerp(Color(0.3,0.42,0.55),rng.randf()),"CityTower")
                 _mesh_box(parent,Vector3(x,4.0,z-1.56),Vector3(2.2,0.12,0.08),Color(0.1,0.8,1.0),"NeonWindow")
