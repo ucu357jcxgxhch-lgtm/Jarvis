@@ -119,18 +119,29 @@ func _make_world() -> void:
     cs.shape = shape
     ground.add_child(cs)
     add_child(ground)
-    # rolling hills and distant mountains
-    for i in range(12):
-        var hill := _sphere(self, Vector3(-90 + i * 17, 3, -72 - (i % 3) * 12), 1.0, Color(0.16, 0.28, 0.27), Vector3(11, 8 + (i % 4) * 2, 5))
-    # village square, paths and five detailed houses
-    _box(self, Vector3(0, 0.015, 5), Vector3(42, 0.05, 13), Color(0.55, 0.47, 0.34), "Village dirt road")
+    # Layered mountain skyline and distant wooded ridges.
+    for i in range(13):
+        var peak_x: float = -112.0 + float(i) * 18.5
+        var peak_z: float = -82.0 - float(i % 3) * 9.0
+        var peak_height: float = 22.0 + float((i * 7) % 5) * 5.0
+        _make_mountain(Vector3(peak_x, 0, peak_z), 13.0 + float(i % 4) * 3.0, peak_height, Color(0.20, 0.29, 0.30))
+        _make_mountain(Vector3(peak_x + 5.0, 0, peak_z + 8.0), 8.0, peak_height * 0.72, Color(0.25, 0.34, 0.32))
+    # Main village road, branching lanes, river and a stone bridge.
+    _box(self, Vector3(0, 0.015, 5), Vector3(42, 0.05, 13), Color(0.48, 0.39, 0.27), "Village dirt road")
+    _box(self, Vector3(0, 0.02, -13), Vector3(7, 0.06, 35), Color(0.48, 0.39, 0.27), "North road")
+    _box(self, Vector3(27, 0.02, -5), Vector3(34, 0.06, 6), Color(0.48, 0.39, 0.27), "East road")
+    _make_river_and_bridge()
+    _make_village_fence()
+    _make_farm_plots()
     for i in range(5):
         _make_house(Vector3(-17 + i * 8.5, 0, -5))
     # trees, rocks and lamp posts around the world
-    for i in range(30):
-        var x := sin(float(i) * 12.7) * 36.0
-        var z := cos(float(i) * 8.3) * 34.0
-        if absf(x) < 22 and z > -13 and z < 12:
+    for i in range(58):
+        var x: float = sin(float(i) * 12.7) * 47.0
+        var z: float = cos(float(i) * 8.3) * 43.0
+        if absf(x) < 24.0 and z > -17.0 and z < 15.0:
+            continue
+        if x > 45.0 and absf(z) < 8.0:
             continue
         _make_tree(Vector3(x, 0, z))
     for i in range(9):
@@ -142,6 +153,63 @@ func _make_world() -> void:
     _make_city_gate(Vector3(-30, 0, -30))
     _spawn_goblins()
     _spawn_villagers()
+
+func _make_mountain(pos: Vector3, radius: float, height: float, color: Color) -> void:
+    var peak := MeshInstance3D.new()
+    var cone := CylinderMesh.new()
+    cone.top_radius = 0.0
+    cone.bottom_radius = radius
+    cone.height = height
+    cone.radial_segments = 7
+    peak.mesh = cone
+    peak.material_override = _mat(color)
+    peak.position = pos + Vector3(0, height * 0.5 - 1.0, 0)
+    add_child(peak)
+    var snow_cap := MeshInstance3D.new()
+    var cap := CylinderMesh.new()
+    cap.top_radius = 0.0
+    cap.bottom_radius = radius * 0.30
+    cap.height = height * 0.23
+    cap.radial_segments = 7
+    snow_cap.mesh = cap
+    snow_cap.material_override = _mat(Color(0.72, 0.79, 0.78))
+    snow_cap.position = pos + Vector3(0, height * 0.88, 0)
+    add_child(snow_cap)
+
+func _make_river_and_bridge() -> void:
+    var water := MeshInstance3D.new()
+    var water_mesh := PlaneMesh.new()
+    water_mesh.size = Vector2(13, 190)
+    water.mesh = water_mesh
+    var water_mat := _mat(Color(0.08, 0.34, 0.48), 0.18)
+    water_mat.metallic = 0.18
+    water_mat.roughness = 0.16
+    water.material_override = water_mat
+    water.position = Vector3(55, 0.035, -8)
+    add_child(water)
+    for side in [-1.0, 1.0]:
+        _box(self, Vector3(55 + side * 7.2, 0.12, -8), Vector3(1.1, 0.35, 190), Color(0.35, 0.39, 0.31), "River bank")
+    _box(self, Vector3(55, 0.45, 4), Vector3(17, 0.55, 8), Color(0.48, 0.47, 0.42), "Stone bridge deck")
+    for side in [-1.0, 1.0]:
+        _box(self, Vector3(55 + side * 7.7, 1.05, 4), Vector3(0.45, 1.2, 8), Color(0.39, 0.40, 0.37), "Bridge rail")
+
+func _make_village_fence() -> void:
+    for side in [-1.0, 1.0]:
+        for i in range(15):
+            var z: float = -13.0 + float(i) * 2.0
+            _box(self, Vector3(side * 25.0, 0.75, z), Vector3(0.18, 1.5, 0.18), Color(0.30, 0.19, 0.10), "Fence post")
+        for row in range(2):
+            _box(self, Vector3(side * 25.0, 0.45 + float(row) * 0.55, 1.0), Vector3(0.18, 0.14, 28), Color(0.38, 0.25, 0.13), "Fence rail")
+
+func _make_farm_plots() -> void:
+    for plot in range(3):
+        var z: float = 20.0 + float(plot) * 8.0
+        _box(self, Vector3(-27, 0.025, z), Vector3(13, 0.05, 5), Color(0.27, 0.20, 0.12), "Ploughed field")
+        for row in range(5):
+            var crop_z: float = z - 1.8 + float(row) * 0.9
+            for col in range(10):
+                var crop_x: float = -32.5 + float(col) * 1.2
+                _cylinder(self, Vector3(crop_x, 0.32, crop_z), 0.055, 0.62, Color(0.30, 0.52, 0.19))
 
 func _make_house(pos: Vector3) -> void:
     var h := Node3D.new()
