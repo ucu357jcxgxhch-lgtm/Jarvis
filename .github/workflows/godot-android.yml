@@ -1,0 +1,29 @@
+name: JAMNAI 3D Android APK
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'godot/**'
+      - '.github/workflows/godot-android.yml'
+  workflow_dispatch:
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export Godot Android APK
+        uses: firebelley/godot-export@v6
+        with:
+          godot-version: '4.3.0'
+          export-templates: true
+          cache: true
+          project-path: godot
+          export-as-zip: false
+          presets: |
+            Android
+      - name: Upload 3D Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: JAMNAI-MAGIC-WORLD-3D-Android
+          path: godot/build/*.apk
+          if-no-files-found: error
